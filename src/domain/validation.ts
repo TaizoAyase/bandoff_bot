@@ -37,6 +37,12 @@ export const LIMITS = {
   MAX_TAKES_PER_SONG: 5,
   MAX_SLOTS_PER_TAKE: 20,
   MAX_SONGS_PER_EVENT: 200,
+  /**
+   * イベント全体の枠(Slot)の総数の上限。曲一覧は表示とポーリングのたびに
+   * 全枠を読むが、個別の上限だけだと最大20,000枠(200曲×5×20)になり、
+   * 毎回読むには多すぎる。
+   */
+  MAX_SLOTS_PER_EVENT: 1000,
   /** 1曲に登録できる譜面URLの件数上限。 */
   MAX_SCORE_URLS_PER_SONG: 10,
 } as const;

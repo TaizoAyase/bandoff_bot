@@ -8,6 +8,7 @@ import {
 } from "../db/queries/assignments";
 import { findParticipantById } from "../db/queries/participants";
 import {
+  countEventSlots,
   countSongs,
   createSong,
   deleteSong,
@@ -148,6 +149,23 @@ songsApp.post(
           instruments: rawInstruments.length > 0 ? rawInstruments : DEFAULT_SLOTS,
           scoreUrls: rawScoreUrlRows,
           errors,
+        }),
+        400,
+      );
+    }
+
+    const eventSlotCount = await countEventSlots(db, event.id);
+    if (eventSlotCount + slotsResult.value.length > LIMITS.MAX_SLOTS_PER_EVENT) {
+      return renderPage(
+        c,
+        SongFormPage({
+          slug: event.slug,
+          values: input,
+          instruments: rawInstruments,
+          scoreUrls: rawScoreUrlRows,
+          errors: {
+            instruments: `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
+          },
         }),
         400,
       );

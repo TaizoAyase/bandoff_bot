@@ -5,6 +5,8 @@ import {
   findSlotWithContext,
 } from "../db/queries/assignments";
 import {
+  countEventSlots,
+  countFirstTakeSlots,
   countSlots,
   countTakes,
   createSlot,
@@ -64,6 +66,18 @@ takesApp.post(
     const existingCount = await countTakes(db, songId);
     if (existingCount >= LIMITS.MAX_TAKES_PER_SONG) {
       return errorResponse(c, 400, `Take は${LIMITS.MAX_TAKES_PER_SONG}個までです`);
+    }
+
+    const [eventSlotCount, addedSlotCount] = await Promise.all([
+      countEventSlots(db, event.id),
+      countFirstTakeSlots(db, songId),
+    ]);
+    if (eventSlotCount + addedSlotCount > LIMITS.MAX_SLOTS_PER_EVENT) {
+      return errorResponse(
+        c,
+        400,
+        `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
+      );
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -214,6 +228,23 @@ takesApp.post(
           songTitle: context.song.title,
           values: emptySlotFormValues,
           errors: { instrument: `枠は${LIMITS.MAX_SLOTS_PER_TAKE}個までです` },
+        }),
+        400,
+      );
+    }
+
+    const eventSlotCount = await countEventSlots(db, event.id);
+    if (eventSlotCount + 1 > LIMITS.MAX_SLOTS_PER_EVENT) {
+      return renderPage(
+        c,
+        SlotFormPage({
+          slug: event.slug,
+          takeId,
+          songTitle: context.song.title,
+          values: emptySlotFormValues,
+          errors: {
+            instrument: `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
+          },
         }),
         400,
       );

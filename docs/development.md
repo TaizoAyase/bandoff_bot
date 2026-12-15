@@ -197,6 +197,9 @@ Worker 名と D1 名だけ別にしてあるのは、公開 URL のホスト名�
   miniflare の `outboundService` で外向きの `fetch` を失敗させている。
   fetch を使うテストは `vi.spyOn(globalThis, "fetch")` で差し替え、必要な
   バインディングはテスト内で `env` に入れる。
+- **D1 は1クエリのバインド変数が100個まで。** `inArray(col, ids)` に id を
+  並べず、`event_id` への JOIN で絞る(`loadEventTree`)。複数行の insert も
+  1文に収まる行数で分割する。
 - **参考URL・譜面URLの外部リンクには必ず `rel="noreferrer"` を付ける**
   (`src/views/components/song-card.tsx`)。曲一覧のページ URL は秘密の
   slug を含むため、付け忘れるとクリック時に Referer としてリンク先の
