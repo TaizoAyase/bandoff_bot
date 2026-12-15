@@ -470,9 +470,41 @@ export async function createTakeFromFirst(
   return { takeId: newTakeId };
 }
 
-/** Take を削除する。CASCADE により Slot・Assignment も削除される。 */
-export async function deleteTake(db: Db, takeId: string): Promise<void> {
-  await db.delete(take).where(eq(take.id, takeId));
+export interface DeleteTakeOptions {
+  /** true なら、その Take のどの枠にもエントリーがないときだけ削除する。 */
+  requireEmpty: boolean;
+}
+
+/**
+ * Take を削除する。CASCADE により Slot・Assignment も削除される。
+ * 「同じ曲に他の Take が残っている」「(`requireEmpty` のとき)どの枠にも
+ * エントリーがない」の判定と削除を条件付き DELETE 1文にまとめる。事前に
+ * 件数を確認してから無条件に消すと、確認と削除の間に別のリクエストが
+ * 入ったときに最後の1件まで消えてしまうため(`joinSlot` と同じ考え方)。
+ * 削除したら true、条件を満たさず(または Take が無く)削除しなければ false。
+ */
+export async function deleteTake(
+  db: Db,
+  takeId: string,
+  options: DeleteTakeOptions,
+): Promise<boolean> {
+  const result = await db.run(sql`
+    delete from take
+    where id = ${takeId}
+    and exists (
+      select 1 from take as other
+      where other.song_id = take.song_id and other.id <> take.id
+    )
+    and (
+      ${options.requireEmpty ? 1 : 0} = 0
+      or not exists (
+        select 1 from assignment
+        inner join slot on assignment.slot_id = slot.id
+        where slot.take_id = take.id
+      )
+    )
+  `);
+  return result.meta.changes > 0;
 }
 
 /**

@@ -122,7 +122,27 @@ takesApp.post(
       return errorResponse(c, 403, permission.message);
     }
 
-    await deleteTake(db, takeId);
+    // 上の確認から削除までの間に別のリクエストが入っても最後の1件を消さない
+    // よう、条件は DELETE 側でも判定する。消せなかったときは状態を取り直して
+    // 理由を返す。
+    const deleted = await deleteTake(db, takeId, {
+      requireEmpty: !viewer.isOrganizer,
+    });
+    if (!deleted) {
+      const latest = await findTakeWithContext(db, takeId);
+      if (!latest || latest.song.eventId !== event.id) {
+        return notFoundResponse(c);
+      }
+      const denied = canDeleteTake(actorFromViewer(viewer), {
+        allSlotsEmpty: latest.allSlotsEmpty,
+        takeCount: latest.takeCount,
+      });
+      return errorResponse(
+        c,
+        403,
+        denied.ok ? "Take を削除できませんでした" : denied.message,
+      );
+    }
     return c.redirect(`/e/${event.slug}/#song-${context.songId}`, 303);
   },
 );
