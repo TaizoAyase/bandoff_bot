@@ -5,6 +5,8 @@ import {
   findSlotWithContext,
 } from "../db/queries/assignments";
 import {
+  countEventSlots,
+  countFirstTakeSlots,
   countSlots,
   countTakes,
   createSlot,
@@ -66,6 +68,18 @@ takesApp.post(
       return errorResponse(c, 400, `Take は${LIMITS.MAX_TAKES_PER_SONG}個までです`);
     }
 
+    const [eventSlotCount, addedSlotCount] = await Promise.all([
+      countEventSlots(db, event.id),
+      countFirstTakeSlots(db, songId),
+    ]);
+    if (eventSlotCount + addedSlotCount > LIMITS.MAX_SLOTS_PER_EVENT) {
+      return errorResponse(
+        c,
+        400,
+        `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
+      );
+    }
+
     const now = Math.floor(Date.now() / 1000);
     const result = await createTakeFromFirst(db, {
       songId,
@@ -122,7 +136,27 @@ takesApp.post(
       return errorResponse(c, 403, permission.message);
     }
 
-    await deleteTake(db, takeId);
+    // 上の確認から削除までの間に別のリクエストが入っても最後の1件を消さない
+    // よう、条件は DELETE 側でも判定する。消せなかったときは状態を取り直して
+    // 理由を返す。
+    const deleted = await deleteTake(db, takeId, {
+      requireEmpty: !viewer.isOrganizer,
+    });
+    if (!deleted) {
+      const latest = await findTakeWithContext(db, takeId);
+      if (!latest || latest.song.eventId !== event.id) {
+        return notFoundResponse(c);
+      }
+      const denied = canDeleteTake(actorFromViewer(viewer), {
+        allSlotsEmpty: latest.allSlotsEmpty,
+        takeCount: latest.takeCount,
+      });
+      return errorResponse(
+        c,
+        403,
+        denied.ok ? "Take を削除できませんでした" : denied.message,
+      );
+    }
     return c.redirect(`/e/${event.slug}/#song-${context.songId}`, 303);
   },
 );
@@ -194,6 +228,23 @@ takesApp.post(
           songTitle: context.song.title,
           values: emptySlotFormValues,
           errors: { instrument: `枠は${LIMITS.MAX_SLOTS_PER_TAKE}個までです` },
+        }),
+        400,
+      );
+    }
+
+    const eventSlotCount = await countEventSlots(db, event.id);
+    if (eventSlotCount + 1 > LIMITS.MAX_SLOTS_PER_EVENT) {
+      return renderPage(
+        c,
+        SlotFormPage({
+          slug: event.slug,
+          takeId,
+          songTitle: context.song.title,
+          values: emptySlotFormValues,
+          errors: {
+            instrument: `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
+          },
         }),
         400,
       );
