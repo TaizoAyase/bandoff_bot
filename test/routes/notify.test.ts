@@ -18,8 +18,8 @@ import {
 
 /**
  * `env.DISCORD_BOT_TOKEN` / `env.DISCORD_CHANNEL_ID` は `vitest.config.ts` の
- * bindings に含めていない(他の全テストが no-op のまま動くことを保証するため)。
- * このファイルだけ `beforeEach`/`afterEach` で値を出し入れする。
+ * bindings で空文字にしてある(他の全テストが no-op のまま動くことを保証する
+ * ため)。このファイルだけ `beforeEach`/`afterEach` で値を出し入れする。
  */
 const BOT_TOKEN = "test-bot-token";
 const CHANNEL_ID = "123456789012345678";
