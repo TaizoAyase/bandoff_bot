@@ -35,6 +35,19 @@ export async function countRecentFailures(
   };
 }
 
+/** `since` 以降の、そのイベントの失敗回数を数える。 */
+export async function countEventFailures(
+  db: Db,
+  eventId: string,
+  since: number,
+): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(authFailure)
+    .where(and(eq(authFailure.eventId, eventId), gte(authFailure.createdAt, since)));
+  return rows[0]?.count ?? 0;
+}
+
 /**
  * 失敗を1件記録する。同時に窓(直近10分)より古い行を purge する。
  * 記録と purge は1回の `db.batch()` で行う。

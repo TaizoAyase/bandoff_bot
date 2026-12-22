@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { eventMiddleware } from "../middleware/event";
+import { foreignAccessMiddleware } from "../middleware/foreign-access";
 import { sessionMiddleware } from "../middleware/session";
 import { authApp } from "./auth";
 import { discordLinkApp } from "./discord-link";
@@ -20,6 +21,7 @@ export const eventApp = new Hono<AppEnv>({ strict: false });
 
 eventApp.use("*", eventMiddleware);
 eventApp.use("*", sessionMiddleware);
+eventApp.use("*", foreignAccessMiddleware);
 
 eventApp.route("/", authApp);
 eventApp.route("/", discordLinkApp);

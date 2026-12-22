@@ -33,6 +33,7 @@ export default defineConfig({
             DISCORD_CHANNEL_ID: "",
             DISCORD_PUBLIC_KEY: "",
             DISCORD_GUILD_ID: "",
+            DISCORD_ADMIN_USER_ID: "",
             TEST_MIGRATIONS: migrations,
           },
         },

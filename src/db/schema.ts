@@ -237,3 +237,14 @@ export const authFailure = sqliteTable(
     index("auth_failure_ip_created_at_idx").on(t.ip, t.createdAt),
   ],
 );
+
+/**
+ * 管理者への警告(src/notify/admin-alert.ts)の送りすぎを防ぐための表。
+ * 同じ内容の警告を一定時間抑止する行と、全体の送信数を数える行を持つ。
+ * 期限(`expires_at`)を過ぎた行は意味を持たず、掃除の対象になる。
+ */
+export const adminAlert = sqliteTable("admin_alert", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});

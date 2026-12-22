@@ -12,6 +12,7 @@ describe("テストの外向き通信の遮断", () => {
     expect(env.DISCORD_CHANNEL_ID).toBe("");
     expect(env.DISCORD_PUBLIC_KEY).toBe("");
     expect(env.DISCORD_GUILD_ID).toBe("");
+    expect(env.DISCORD_ADMIN_USER_ID).toBe("");
   });
 
   it("モックしていない fetch は遮断エラーで失敗する", async () => {
