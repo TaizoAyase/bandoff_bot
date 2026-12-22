@@ -250,10 +250,32 @@ describe("イベント全体の枠の総数の上限", () => {
 
     const over = await createSlot(member, created.slug, target.takeId, {
       instrument: "Sax",
+      note: "保持されるメモ",
     });
     expect(over.status).toBe(400);
-    expect(await over.text()).toContain(`イベント全体の枠は${MAX}個まで`);
+    const html = await over.text();
+    expect(html).toContain(`イベント全体の枠は${MAX}個まで`);
+    expect(html).toContain('value="Sax"');
+    expect(html).toContain('value="保持されるメモ"');
     expect(await eventSlotCount(created.slug)).toBe(MAX);
+  });
+
+  it("POST /takes/:id/slots: Take の枠の上限を超えると400で入力を保つ", async () => {
+    const created = await createEvent();
+    const member = await registerMember(created, "参加者");
+    const [target] = await seedSongs(created.slug, [LIMITS.MAX_SLOTS_PER_TAKE]);
+    if (!target) throw new Error("expected a seeded song");
+
+    const over = await createSlot(member, created.slug, target.takeId, {
+      instrument: "Sax",
+      note: "保持されるメモ",
+    });
+    expect(over.status).toBe(400);
+    const html = await over.text();
+    expect(html).toContain(`枠は${LIMITS.MAX_SLOTS_PER_TAKE}個までです`);
+    expect(html).toContain('value="Sax"');
+    expect(html).toContain('value="保持されるメモ"');
+    expect(await eventSlotCount(created.slug)).toBe(LIMITS.MAX_SLOTS_PER_TAKE);
   });
 
   it("上限を超えている既存イベントでも、表示・編集・エントリー・枠と曲の削除ができる", async () => {
@@ -318,6 +340,44 @@ describe("イベント全体の枠の総数の上限", () => {
     expect(
       await db.select().from(song).where(eq(song.id, deleteTarget.songId)),
     ).toHaveLength(0);
+  });
+});
+
+describe("イベントの曲数の上限", () => {
+  const MAX = LIMITS.MAX_SONGS_PER_EVENT;
+
+  it("POST /songs: 上限に達していると400で、入力した内容を保つ", async () => {
+    const created = await createEvent();
+    const member = await registerMember(created, "参加者");
+    await seedSongs(
+      created.slug,
+      Array.from({ length: MAX }, () => 1),
+    );
+
+    const over = await createSong(member, created.slug, {
+      title: "曲数超えの曲名",
+      artist: "曲数超えのアーティスト",
+      refUrl: "https://example.com/over-limit-ref",
+      songKey: "OverLimitKey",
+      notes: "曲数超えのメモ",
+      instruments: ["Marimba"],
+      scoreUrls: ["https://example.com/over-limit-score"],
+      scoreUrlLabels: ["曲数超えの譜面名"],
+    });
+    expect(over.status).toBe(400);
+    const html = await over.text();
+    expect(html).toContain(`曲は${MAX}曲までです`);
+    expect(html).toContain('value="曲数超えの曲名"');
+    expect(html).toContain('value="曲数超えのアーティスト"');
+    expect(html).toContain('value="https://example.com/over-limit-ref"');
+    expect(html).toContain('value="OverLimitKey"');
+    expect(html).toContain("曲数超えのメモ</textarea>");
+    expect(html).toContain('value="Marimba"');
+    expect(html).toContain('value="https://example.com/over-limit-score"');
+    expect(html).toContain('value="曲数超えの譜面名"');
+    const { eventId } = await eventAndOrganizer(created.slug);
+    const tree = await loadEventTree(createDb(env.DB), eventId);
+    expect(tree).toHaveLength(MAX);
   });
 });
 

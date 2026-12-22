@@ -218,38 +218,6 @@ takesApp.post(
       return notFoundResponse(c);
     }
 
-    const existingCount = await countSlots(db, takeId);
-    if (existingCount >= LIMITS.MAX_SLOTS_PER_TAKE) {
-      return renderPage(
-        c,
-        SlotFormPage({
-          slug: event.slug,
-          takeId,
-          songTitle: context.song.title,
-          values: emptySlotFormValues,
-          errors: { instrument: `枠は${LIMITS.MAX_SLOTS_PER_TAKE}個までです` },
-        }),
-        400,
-      );
-    }
-
-    const eventSlotCount = await countEventSlots(db, event.id);
-    if (eventSlotCount + 1 > LIMITS.MAX_SLOTS_PER_EVENT) {
-      return renderPage(
-        c,
-        SlotFormPage({
-          slug: event.slug,
-          takeId,
-          songTitle: context.song.title,
-          values: emptySlotFormValues,
-          errors: {
-            instrument: `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
-          },
-        }),
-        400,
-      );
-    }
-
     const body = await c.req.parseBody();
     const input = {
       instrument: formString(body.instrument),
@@ -265,6 +233,38 @@ takesApp.post(
           songTitle: context.song.title,
           values: input,
           errors: result.errors,
+        }),
+        400,
+      );
+    }
+
+    const existingCount = await countSlots(db, takeId);
+    if (existingCount >= LIMITS.MAX_SLOTS_PER_TAKE) {
+      return renderPage(
+        c,
+        SlotFormPage({
+          slug: event.slug,
+          takeId,
+          songTitle: context.song.title,
+          values: input,
+          errors: { instrument: `枠は${LIMITS.MAX_SLOTS_PER_TAKE}個までです` },
+        }),
+        400,
+      );
+    }
+
+    const eventSlotCount = await countEventSlots(db, event.id);
+    if (eventSlotCount + 1 > LIMITS.MAX_SLOTS_PER_EVENT) {
+      return renderPage(
+        c,
+        SlotFormPage({
+          slug: event.slug,
+          takeId,
+          songTitle: context.song.title,
+          values: input,
+          errors: {
+            instrument: `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
+          },
         }),
         400,
       );
