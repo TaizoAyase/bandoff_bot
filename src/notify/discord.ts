@@ -8,7 +8,7 @@ import { isValidDiscordSnowflake } from "../domain/discord";
 
 const API_BASE_URL = "https://discord.com/api/v10";
 
-const USER_AGENT = "DiscordBot (bandoff, 0.4.3)";
+const USER_AGENT = "DiscordBot (bandoff, 0.4.4)";
 
 /** Bot 送信のタイムアウト。fire-and-forget なので短めでよい。 */
 const BOT_REQUEST_TIMEOUT_MS = 5000;
