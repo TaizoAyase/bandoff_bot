@@ -18,8 +18,21 @@ export default defineConfig({
           // compatibility_date をサポートしていない。wrangler.toml 自体は
           // 本日の日付(2026-09-04)のままにし、テスト実行時だけこの値で上書きする。
           compatibilityDate: "2026-08-22",
+          // test/setup.ts の fetch 差し替えをすり抜ける経路(setup 前に取得した
+          // fetch など)の最後の砦。外向きのリクエストは常に失敗させる。
+          outboundService: () =>
+            new Response("テスト中の外向き通信は禁止されています", { status: 599 }),
           bindings: {
             SESSION_SECRET: "test-session-secret",
+            // wrangler.toml の隣の .dev.vars も自動で取り込まれる。そこに
+            // Discord の Bot トークンやチャンネル ID があると、fetch を
+            // モックしていないテストが本物のチャンネルへ投稿してしまう。
+            // 空文字で上書きして、通知・スラッシュコマンドは常に無効にする
+            // (使うテストは自分で env に値を入れる)。
+            DISCORD_BOT_TOKEN: "",
+            DISCORD_CHANNEL_ID: "",
+            DISCORD_PUBLIC_KEY: "",
+            DISCORD_GUILD_ID: "",
             TEST_MIGRATIONS: migrations,
           },
         },

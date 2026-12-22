@@ -8,6 +8,7 @@ import {
 } from "../db/queries/assignments";
 import { findParticipantById } from "../db/queries/participants";
 import {
+  countEventSlots,
   countSongs,
   createSong,
   deleteSong,
@@ -93,21 +94,6 @@ songsApp.post(
     }
     const db = c.get("db");
 
-    const existingCount = await countSongs(db, event.id);
-    if (existingCount >= LIMITS.MAX_SONGS_PER_EVENT) {
-      return renderPage(
-        c,
-        SongFormPage({
-          slug: event.slug,
-          values: emptySongFormValues,
-          instruments: DEFAULT_SLOTS,
-          scoreUrls: [],
-          errors: { title: `曲は${LIMITS.MAX_SONGS_PER_EVENT}曲までです` },
-        }),
-        400,
-      );
-    }
-
     // 同名フィールドが複数来るパート構成(instrument)と譜面URL(scoreUrl)・
     // 譜面の名前(scoreUrlLabel)を拾うため { all: true } が必須。付け忘れると
     // 同名フィールドは最後の1件だけが残り、枠も譜面URLも黙って1件しか登録
@@ -130,6 +116,21 @@ songsApp.post(
       formStringArrayPositional(body.scoreUrlLabel),
     );
 
+    const existingCount = await countSongs(db, event.id);
+    if (existingCount >= LIMITS.MAX_SONGS_PER_EVENT) {
+      return renderPage(
+        c,
+        SongFormPage({
+          slug: event.slug,
+          values: input,
+          instruments: rawInstruments.length > 0 ? rawInstruments : DEFAULT_SLOTS,
+          scoreUrls: rawScoreUrlRows,
+          errors: { title: `曲は${LIMITS.MAX_SONGS_PER_EVENT}曲までです` },
+        }),
+        400,
+      );
+    }
+
     const formResult = validateSongForm(input);
     const slotsResult = validateSongSlots(rawInstruments);
     const scoreUrlsResult = validateScoreUrls(rawScoreUrlRows);
@@ -148,6 +149,23 @@ songsApp.post(
           instruments: rawInstruments.length > 0 ? rawInstruments : DEFAULT_SLOTS,
           scoreUrls: rawScoreUrlRows,
           errors,
+        }),
+        400,
+      );
+    }
+
+    const eventSlotCount = await countEventSlots(db, event.id);
+    if (eventSlotCount + slotsResult.value.length > LIMITS.MAX_SLOTS_PER_EVENT) {
+      return renderPage(
+        c,
+        SongFormPage({
+          slug: event.slug,
+          values: input,
+          instruments: rawInstruments,
+          scoreUrls: rawScoreUrlRows,
+          errors: {
+            instruments: `イベント全体の枠は${LIMITS.MAX_SLOTS_PER_EVENT}個までです`,
+          },
         }),
         400,
       );

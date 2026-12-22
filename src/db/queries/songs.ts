@@ -1,4 +1,4 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { newId } from "../../domain/ids";
 import { numberInstruments } from "../../domain/instruments";
@@ -52,29 +52,26 @@ export interface SongNode {
 
 /**
  * イベント内の曲を、Take・Slot・Assignment(担当者名つき)まで組み立てた
- * 木構造として取得する。songs / takes+譜面URL / slots / assignments+participant の
- * 5クエリ(takes と譜面URLは1回の batch)で取り、メモリ上で組み立てる
- * (N+1 を避けるため)。曲は created_at 昇順、Take / Slot / 譜面URL は
- * sort_order 昇順。
+ * 木構造として取得する。songs / takes / 譜面URL / slots / assignments+participant
+ * の5クエリを1回の batch で取り、メモリ上で組み立てる(N+1 を避けるため)。
+ * 曲は created_at 昇順、Take / Slot / 譜面URL は sort_order 昇順。
+ *
+ * どのクエリも id を並べず `song.event_id` への JOIN で絞る。D1 は1クエリの
+ * バインド変数が100個までで、`IN (id, id, ...)` だと曲・Take・枠の件数が
+ * 100を超えたイベントで失敗するため。
  */
 export async function loadEventTree(db: Db, eventId: string): Promise<SongNode[]> {
-  const songs = await db
-    .select()
-    .from(song)
-    .where(eq(song.eventId, eventId))
-    .orderBy(asc(song.createdAt));
-  if (songs.length === 0) {
-    return [];
-  }
-
-  const songIds = songs.map((s) => s.id);
-  // takes と譜面URLはどちらも songIds にしか依存しないため、1回の batch に
-  // まとめて D1 への往復を増やさない(曲一覧はポーリングで繰り返し叩かれる)。
-  const [takes, scoreUrlRows] = await db.batch([
+  const [songs, takes, scoreUrlRows, slots, assignments] = await db.batch([
     db
       .select()
+      .from(song)
+      .where(eq(song.eventId, eventId))
+      .orderBy(asc(song.createdAt)),
+    db
+      .select(getTableColumns(take))
       .from(take)
-      .where(inArray(take.songId, songIds))
+      .innerJoin(song, eq(take.songId, song.id))
+      .where(eq(song.eventId, eventId))
       .orderBy(asc(take.sortOrder)),
     db
       .select({
@@ -83,37 +80,30 @@ export async function loadEventTree(db: Db, eventId: string): Promise<SongNode[]
         label: songScoreUrl.label,
       })
       .from(songScoreUrl)
-      .where(inArray(songScoreUrl.songId, songIds))
+      .innerJoin(song, eq(songScoreUrl.songId, song.id))
+      .where(eq(song.eventId, eventId))
       .orderBy(asc(songScoreUrl.sortOrder)),
+    db
+      .select(getTableColumns(slot))
+      .from(slot)
+      .innerJoin(take, eq(slot.takeId, take.id))
+      .innerJoin(song, eq(take.songId, song.id))
+      .where(eq(song.eventId, eventId))
+      .orderBy(asc(slot.sortOrder)),
+    db
+      .select({
+        id: assignment.id,
+        slotId: assignment.slotId,
+        participantId: assignment.participantId,
+        participantName: participantTable.displayName,
+      })
+      .from(assignment)
+      .innerJoin(participantTable, eq(assignment.participantId, participantTable.id))
+      .innerJoin(slot, eq(assignment.slotId, slot.id))
+      .innerJoin(take, eq(slot.takeId, take.id))
+      .innerJoin(song, eq(take.songId, song.id))
+      .where(eq(song.eventId, eventId)),
   ]);
-
-  const takeIds = takes.map((t) => t.id);
-  const slots =
-    takeIds.length === 0
-      ? []
-      : await db
-          .select()
-          .from(slot)
-          .where(inArray(slot.takeId, takeIds))
-          .orderBy(asc(slot.sortOrder));
-
-  const slotIds = slots.map((s) => s.id);
-  const assignments =
-    slotIds.length === 0
-      ? []
-      : await db
-          .select({
-            id: assignment.id,
-            slotId: assignment.slotId,
-            participantId: assignment.participantId,
-            participantName: participantTable.displayName,
-          })
-          .from(assignment)
-          .innerJoin(
-            participantTable,
-            eq(assignment.participantId, participantTable.id),
-          )
-          .where(inArray(assignment.slotId, slotIds));
 
   const assignmentBySlotId = new Map(assignments.map((a) => [a.slotId, a]));
 
@@ -251,7 +241,7 @@ export async function createSong(
       createdBy: input.proposedBy,
       createdAt: input.now,
     }),
-    db.insert(slot).values(slotValues),
+    ...insertSlotStatements(db, slotValues),
   ];
   if (scoreUrlValues.length > 0) {
     statements.push(db.insert(songScoreUrl).values(scoreUrlValues));
@@ -259,6 +249,29 @@ export async function createSong(
   await db.batch(statements);
 
   return { songId };
+}
+
+/** D1 が1クエリに許すバインド変数の上限。 */
+const D1_MAX_BIND_VARIABLES = 100;
+/** `slot` を1行 insert するときに使うバインド変数の数(列数)。 */
+const SLOT_INSERT_COLUMNS = 7;
+
+/**
+ * 枠の一括 insert を、1文あたりのバインド変数が D1 の上限(100個)に収まる
+ * 行数ごとに分割した文にして返す。1文に全行を入れると、1枠7変数のため
+ * 15枠以上で失敗する。呼び出し側は同じ `db.batch` に積み、他の insert と
+ * 原子的に実行すること。
+ */
+function insertSlotStatements(
+  db: Db,
+  rows: (typeof slot.$inferInsert)[],
+): BatchItem<"sqlite">[] {
+  const rowsPerStatement = Math.floor(D1_MAX_BIND_VARIABLES / SLOT_INSERT_COLUMNS);
+  const statements: BatchItem<"sqlite">[] = [];
+  for (let i = 0; i < rows.length; i += rowsPerStatement) {
+    statements.push(db.insert(slot).values(rows.slice(i, i + rowsPerStatement)));
+  }
+  return statements;
 }
 
 /** イベント内の曲数を数える(上限チェック用)。 */
@@ -397,6 +410,35 @@ export async function deleteSong(db: Db, songId: string): Promise<void> {
   await db.delete(song).where(eq(song.id, songId));
 }
 
+/** イベント全体の枠(Slot)の総数を数える(上限チェック用)。 */
+export async function countEventSlots(db: Db, eventId: string): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(slot)
+    .innerJoin(take, eq(slot.takeId, take.id))
+    .innerJoin(song, eq(take.songId, song.id))
+    .where(eq(song.eventId, eventId));
+  return rows[0]?.count ?? 0;
+}
+
+/**
+ * 曲の Take1(sort_order が最小の Take)が持つ枠の数を数える。Take 追加は
+ * Take1 の枠構成を複製するため、追加で増える枠数の見積りに使う(上限チェック用)。
+ */
+export async function countFirstTakeSlots(db: Db, songId: string): Promise<number> {
+  const firstTake = db
+    .select({ id: take.id })
+    .from(take)
+    .where(eq(take.songId, songId))
+    .orderBy(asc(take.sortOrder))
+    .limit(1);
+  const rows = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(slot)
+    .where(inArray(slot.takeId, firstTake));
+  return rows[0]?.count ?? 0;
+}
+
 /** 曲が持つ Take の総数を数える(上限チェック用)。 */
 export async function countTakes(db: Db, songId: string): Promise<number> {
   const rows = await db
@@ -465,14 +507,46 @@ export async function createTakeFromFirst(
 
   await db.batch([
     db.insert(take).values(newTakeValues),
-    db.insert(slot).values(slotValues),
+    ...insertSlotStatements(db, slotValues),
   ]);
   return { takeId: newTakeId };
 }
 
-/** Take を削除する。CASCADE により Slot・Assignment も削除される。 */
-export async function deleteTake(db: Db, takeId: string): Promise<void> {
-  await db.delete(take).where(eq(take.id, takeId));
+export interface DeleteTakeOptions {
+  /** true なら、その Take のどの枠にもエントリーがないときだけ削除する。 */
+  requireEmpty: boolean;
+}
+
+/**
+ * Take を削除する。CASCADE により Slot・Assignment も削除される。
+ * 「同じ曲に他の Take が残っている」「(`requireEmpty` のとき)どの枠にも
+ * エントリーがない」の判定と削除を条件付き DELETE 1文にまとめる。事前に
+ * 件数を確認してから無条件に消すと、確認と削除の間に別のリクエストが
+ * 入ったときに最後の1件まで消えてしまうため(`joinSlot` と同じ考え方)。
+ * 削除したら true、条件を満たさず(または Take が無く)削除しなければ false。
+ */
+export async function deleteTake(
+  db: Db,
+  takeId: string,
+  options: DeleteTakeOptions,
+): Promise<boolean> {
+  const result = await db.run(sql`
+    delete from take
+    where id = ${takeId}
+    and exists (
+      select 1 from take as other
+      where other.song_id = take.song_id and other.id <> take.id
+    )
+    and (
+      ${options.requireEmpty ? 1 : 0} = 0
+      or not exists (
+        select 1 from assignment
+        inner join slot on assignment.slot_id = slot.id
+        where slot.take_id = take.id
+      )
+    )
+  `);
+  return result.meta.changes > 0;
 }
 
 /**
