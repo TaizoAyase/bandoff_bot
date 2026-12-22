@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
+import { runInBackground } from "./background";
 import { postChannelMessage } from "./discord";
 
 /**
@@ -44,13 +45,5 @@ export function scheduleNotification(
     await postChannelMessage(botToken, channelId, content);
   })();
 
-  try {
-    // `c.executionCtx` はコンテキストが無いと throw する(テストで
-    // ExecutionContext を渡していない呼び出し経路など)。その場合でも
-    // ユーザーの操作自体を 500 にしたくないので、waitUntil をあきらめて
-    // 投げっぱなしにするだけにする。
-    c.executionCtx.waitUntil(task);
-  } catch {
-    void task.catch(() => {});
-  }
+  runInBackground(c, task);
 }

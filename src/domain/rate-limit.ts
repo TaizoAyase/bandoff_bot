@@ -45,3 +45,24 @@ export const NEW_EVENT_NOTIFY_LIMIT_PER_HOUR = 3;
 export function isNewEventNotifyRateLimited(recentEventCount: number): boolean {
   return recentEventCount > NEW_EVENT_NOTIFY_LIMIT_PER_HOUR;
 }
+
+/** 管理者への警告の、全体の送信数を数える窓(秒)。 */
+export const ADMIN_ALERT_WINDOW_SECONDS = 60 * 60;
+
+/**
+ * 窓内に送る管理者への警告の上限。イベントは誰でも作れるため、DM が
+ * 埋め尽くされないようにする。超えたら停止の案内を1通だけ送る。
+ */
+export const ADMIN_ALERT_LIMIT_PER_HOUR = 20;
+
+/** 日本以外からのアクセスの警告を、同じ内容で繰り返さない時間(秒)。 */
+export const FOREIGN_ACCESS_ALERT_SUPPRESS_SECONDS = 24 * 60 * 60;
+
+/** 認証の失敗を警告する件数(同じイベント、`RATE_LIMIT_WINDOW_SECONDS` 内)。 */
+export const AUTH_FAILURE_ALERT_THRESHOLD = 5;
+
+/** 認証の失敗の警告を、同じイベントで繰り返さない時間(秒)。 */
+export const AUTH_FAILURE_ALERT_SUPPRESS_SECONDS = 10 * 60;
+
+/** 警告が届かなかったときに、再び送れるようになるまでの時間(秒)。 */
+export const ADMIN_ALERT_RETRY_SECONDS = 5 * 60;

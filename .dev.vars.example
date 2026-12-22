@@ -15,6 +15,13 @@ DISCORD_BOT_TOKEN=
 # 有効にし、対象チャンネルを右クリック →「チャンネル ID をコピー」で取得する。
 DISCORD_CHANNEL_ID=
 
+# 想定しないアクセスがあったことを、管理者(この Worker の運用者)1人だけに
+# Discord の DM で知らせる(任意)。DISCORD_BOT_TOKEN と両方設定して初めて
+# 有効になる(DISCORD_CHANNEL_ID の有無とは独立)。値はチャンネル ID ではなく
+# 管理者のユーザー ID(snowflake)。開発者モードを有効にし、自分の名前を
+# 右クリック →「ユーザー ID をコピー」で取得する。
+DISCORD_ADMIN_USER_ID=
+
 # Discord のスラッシュコマンド(/bandoff open・list・new)を受け付ける(任意)。
 # 以下の2つが両方揃って初めて有効になる。片方でも未設定なら
 # POST /discord/interactions は 404 を返す(通知用の DISCORD_BOT_TOKEN /

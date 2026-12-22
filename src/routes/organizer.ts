@@ -14,6 +14,7 @@ import { validateEventEditForm } from "../domain/validation";
 import type { AppEnv } from "../env";
 import { requireOrganizer, requireViewer } from "../middleware/guards";
 import { setSession } from "../middleware/session";
+import { alertAuthFailure, alertOrganizerLogin } from "../notify/admin-alert";
 import { scheduleNotification } from "../notify/schedule";
 import { errorResponse, notFoundResponse } from "../views/pages/error";
 import { OrganizerPage } from "../views/pages/organizer";
@@ -71,6 +72,7 @@ organizerApp.post("/organizer/login", requireViewer, async (c) => {
   );
   if (!ok) {
     await recordFailure(db, event.id, ip, "organizer_key", now);
+    alertAuthFailure(c, "organizer_key");
     return renderPage(
       c,
       OrganizerLoginPage({ slug: event.slug, error: "主催者キーが違います" }),
@@ -86,6 +88,7 @@ organizerApp.post("/organizer/login", requireViewer, async (c) => {
     iat: now,
     pendingDiscord: viewer.pendingDiscord,
   });
+  alertOrganizerLogin(c);
   return renderPage(
     c,
     OrganizerLoginDonePage({

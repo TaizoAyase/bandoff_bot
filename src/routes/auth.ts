@@ -14,6 +14,7 @@ import { normalizeJoinCode } from "../domain/validation";
 import type { AppEnv } from "../env";
 import { requireViewer } from "../middleware/guards";
 import { setSession } from "../middleware/session";
+import { alertAuthFailure, alertRecovery } from "../notify/admin-alert";
 import { notFoundResponse } from "../views/pages/error";
 import { JoinPage } from "../views/pages/join";
 import { RecoverPage } from "../views/pages/recover";
@@ -84,6 +85,7 @@ authApp.post("/join", async (c) => {
   }
 
   await recordFailure(db, event.id, ip, "join_code", now);
+  alertAuthFailure(c, "join_code");
   return renderPage(c, JoinPage({ slug: event.slug, error: "合言葉が違います" }), 401);
 });
 
@@ -162,6 +164,7 @@ authApp.post("/recover", requireViewer, async (c) => {
   const found = await findByRecoveryKeyHash(db, event.id, hash);
   if (!found) {
     await recordFailure(db, event.id, ip, "recovery_key", now);
+    alertAuthFailure(c, "recovery_key");
     return renderPage(
       c,
       RecoverPage({ slug: event.slug, error: "引き継ぎコードが正しくありません" }),
@@ -192,6 +195,7 @@ authApp.post("/recover", requireViewer, async (c) => {
     o: viewer.isOrganizer,
     pendingDiscord: null,
   });
+  alertRecovery(c, found.displayName);
 
   const origin = new URL(c.req.url).origin;
   const pasteText = buildPasteText(

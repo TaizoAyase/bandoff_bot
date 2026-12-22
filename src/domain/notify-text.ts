@@ -32,7 +32,7 @@ const MARKDOWN_ESCAPE_PATTERN = /[`*_~|\\>]/g;
  * 実害がある。[[notify-newline-injection-fix]] の2層防御の通知側)。
  */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: 制御文字そのものを検出して潰すための意図的な正規表現。
-const CONTROL_CHAR_PATTERN = /[\x00-\x1F\x7F]/g;
+export const CONTROL_CHAR_PATTERN = /[\x00-\x1F\x7F]/g;
 
 /** 制御文字を潰し、Markdown 記号をエスケープする。 */
 export function escapeMarkdown(text: string): string {

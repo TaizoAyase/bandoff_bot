@@ -83,7 +83,10 @@ src/
   index.ts        Hono アプリの組み立て、404 / エラーハンドラ
   env.ts           AppEnv(Bindings・Variables)の型定義
   middleware/       security-headers・csrf・event(slug→Event)・
-                    session(cookie→viewer)・guards(認可ミドルウェア)
+                    session(cookie→viewer)・guards(認可ミドルウェア)・
+                    foreign-access(日本以外からのアクセスを管理者に知らせる)
+  notify/           Discord への送信(discord.ts)と、通知チャンネル向け
+                    (schedule.ts)・管理者への DM(admin-alert.ts)の呼び出し口
   routes/           ルート定義(*.ts)。JSX は書かず views/ を呼ぶだけにする
     root.ts          `/`、`/new`(イベント作成)
     event.ts          `/e/:slug` 配下のサブアプリの骨格
@@ -109,6 +112,7 @@ src/
     client.ts            D1 バインディングから Drizzle クライアントを作る
     queries/              テーブルごとのクエリ関数(SQL はここに閉じる)
       discord-links.ts       discord_link の発行・消費・掃除
+      admin-alerts.ts        admin_alert の抑止・送信数の管理
   domain/           DB にもリクエストにも触れない純粋関数
     permissions.ts       仕様 4章の権限表の実装
     validation.ts         各フォームの入力検証・上限値
@@ -192,7 +196,7 @@ Worker 名と D1 名だけ別にしてあるのは、公開 URL のホスト名�
 - **テストの D1 の分離単位はファイル単位**(`@cloudflare/vitest-pool-workers`
   の仕様、`isolatedStorage` は廃止済み)。詳細は上の `pnpm check` の節を参照。
 - **テストから外向きの通信はできない。** `.dev.vars` も自動で読み込まれる
-  ため、`vitest.config.ts` で Discord 関連のバインディング4つ
+  ため、`vitest.config.ts` で Discord 関連のバインディング5つ
   (`DISCORD_BOT_TOKEN` など)を空文字に上書きし、`test/setup.ts` と
   miniflare の `outboundService` で外向きの `fetch` を失敗させている。
   fetch を使うテストは `vi.spyOn(globalThis, "fetch")` で差し替え、必要な
@@ -298,6 +302,29 @@ Discord の1チャンネルに通知したい場合のみ行う(詳細は
 試す場合の `.dev.vars` への記入も含め、Issue・チャット等で共有したり commit
 したりしないこと。漏れた場合は Developer Portal の「Bot」タブから Token を
 Regenerate する。
+
+### 6-2. 管理者への警告を有効にする(任意)
+
+想定しないアクセス(日本以外からのアクセス、認証の失敗の連続、主催者ログイン、
+引き継ぎコードでの復旧)を、管理者(この Worker の運用者)だけに Discord の DM
+で知らせたい場合のみ行う(詳細は `bandoff-spec.md` の7章「管理者への警告」を
+参照)。手順6の Bot(`DISCORD_BOT_TOKEN`)を使う。`DISCORD_CHANNEL_ID` は
+無くてもよい。表 `admin_alert` は手順8の通常のマイグレーションで作られる。
+
+1. Discord クライアントの設定で開発者モードを有効にし、自分の名前を右クリック
+   →「ユーザー ID をコピー」で ID を取得する。
+2. 登録する。
+
+   ```sh
+   pnpm exec wrangler secret put DISCORD_ADMIN_USER_ID
+   ```
+
+3. Bot と同じサーバーに参加した状態で、そのサーバーのプライバシー設定で
+   サーバーメンバーからの DM を許可しておく(許可していないと Bot から DM を
+   送れない)。
+4. デプロイ後の動作確認は、自分のテスト用イベントで合言葉を5回間違えると DM が
+   届くことで行う。同じイベントで10分間に10回失敗すると一時的に入れなく
+   なるので、間違えすぎないように注意する。
 
 ### 7. 本番用のスラッシュコマンドを有効にする(任意)
 
